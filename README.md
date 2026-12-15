@@ -105,6 +105,11 @@ Prefix topik diambil dari `MQTT_TOPIC_PREFIX` (`include/secrets.h`) dan `VITE_TO
 
 ![Tampilan Dashboard Axon Sense saat kalibrasi & memuat batas NVS 33 °C](docs/dashboard-calibrating.jpg)
 
+
+https://github.com/user-attachments/assets/8c90e294-04da-4585-afad-d8f9ffffb114
+
+
+
 Pengujian dilakukan dalam beberapa sesi uji terpisah pada perangkat **ESP32 DevKit V1** (`device_id: AxonSense-D4E9F4FB59B0`) terhubung ke `broker.emqx.io:8883` (TLS Root CA) dan dashboard lokal (`wss://broker.emqx.io:8084/mqtt`):
 
 | Skenario Uji | Hasil Terukur | Status |
