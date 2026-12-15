@@ -120,11 +120,13 @@ Pengujian dilakukan dalam beberapa sesi uji terpisah pada perangkat **ESP32 DevK
 | Deteksi putus (*offline watchdog*) & reconnect | Perangkat di-restart: dashboard beralih ke **Alat mati** setelah **`9 detik`** tanpa telemetri (`21:15:15`), lalu tersambung kembali otomatis (`21:15:16`); pada firmware final, reconnect/reboot langsung memakai baseline dari NVS tanpa kalibrasi ulang otomatis | Lolos |
 | Kalibrasi baseline MQ-135 (60 dtk) | Kalibrasi awal / manual selesai ~60 detik (`21:15:16` → `21:16:13`), baseline udara bersih terkunci di `745` dan disimpan ke NVS | Lolos |
 | Persistensi konfigurasi (NVS) | Batas suhu diubah ke `33 °C` dari web, perangkat di-restart (`21:28`), dan setelah boot tetap memuat `33 °C` dari NVS | Lolos |
-| Batas sanity `CONFIG` (`out_of_bounds`) | Perintah bertanda tangan sah dengan `temp_max = 90.0 °C` ditolak ESP32 (`ack`: `ok: false`, `reason: "out_of_bounds"`, `ts: 1797346327`) | Lolos |
-| Anti-*replay* `nonce` (`replay`) | Pengiriman ulang perintah `CONFIG` dengan `ts` & `nonce` identik ditolak ESP32 (`ack`: `ok: false`, `reason: "replay"`, `ts: 1797346328`) | Lolos |
-| Jalur laju suhu (`temp_rate ≥ 2.0 °C/mnt`, 3 sampel) | Sampel 1 (`2.20`) & sampel 2 (`2.40`) tetap `NORMAL`; sampel ke-3 (`2.70 °C/mnt`, `air_pct: 21.5%`, `ts: 1797346412`) langsung memicu `WARNING` | Lolos |
+| Batas sanity `CONFIG` (`out_of_bounds`) | Perintah bertanda tangan sah dengan `temp_max = 90.0 °C` ditolak ESP32 (`21:52:07`, `ack`: `ok: false`, `reason: "out_of_bounds"`, `ts: 1797346327`) | Lolos |
+| Anti-*replay* `nonce` (`replay`) | Pengiriman ulang perintah `CONFIG` dengan `ts` & `nonce` identik ditolak ESP32 (`21:52:08`, `ack`: `ok: false`, `reason: "replay"`, `ts: 1797346328`) | Lolos |
+| Jalur laju suhu (`temp_rate ≥ 2.0 °C/mnt`, 3 sampel) | Sampel 1 (`2.20`) & sampel 2 (`2.40`) tetap `NORMAL`; sampel ke-3 (`2.70 °C/mnt`, `air_pct: 21.5%`, `21:53:32`, `ts: 1797346412`) langsung memicu `WARNING` | Lolos |
 | Re-alarm eskalasi saat `MUTED` | Mute di puncak udara `5.8%` (`21:55:47`); saat udara naik ke `21.0%` (`≥ 5.8% + 15%`, `21:59:17`), alarm otomatis aktif kembali ke `CRITICAL` | Lolos |
 | Kedaluwarsa mute web (5 menit) | Mute via web pada `21:59:30` dalam kondisi `CRITICAL` (`temp_max = 25 °C`); tepat 5 menit kemudian (`~22:04:30`) buzzer otomatis aktif kembali | Lolos |
+
+> *Catatan latensi:* Latensi *round-trip* **`541–779 ms`** adalah rentang yang wajar karena trafik perintah dan `ack` melewati broker publik di internet (`broker.emqx.io`), bukan broker lokal di jaringan LAN.
 
 **Cuplikan log Serial Monitor (kalibrasi → eskalasi → mute via web):**
 
@@ -159,3 +161,9 @@ Command ditolak: replay nonce terdeteksi.
 2. **Telemetri bersifat publik pada broker publik:** Selama memakai `broker.emqx.io`, siapa pun yang mengetahui nama topik dapat membaca data telemetri. Tidak ada data sensitif yang dikirim di telemetri. Kode sudah mendukung `MQTT_USER` / `MQTT_PASS` untuk migrasi langsung ke broker privat ber-autentikasi.
 3. **Karakteristik sensor MQ-135 (bukan detektor asap khusus & bukan ppm):** MQ-135 adalah sensor **kualitas udara umum** yang bereaksi terhadap berbagai gas/VOC (NH₃, alkohol, benzena, CO₂, uap/asap), bukan detektor asap kebakaran khusus seperti MQ-2 atau sensor optik (*photoelectric*). Nilainya ditampilkan sebagai persentase relatif di atas baseline ruangan (`air_pct`), bukan konsentrasi ppm absolut. Sensor MQ-135 baru membutuhkan pemanasan (*burn-in*) hingga **24 jam** agar pembacaan benar-benar stabil.
 4. **Riwayat kejadian bersifat sementara (*in-memory*):** Daftar di menu **Riwayat** hanya tersimpan selama tab browser terbuka (maksimal 50 entri) dan akan tereset saat halaman dimuat ulang — bukan penyimpanan log permanen.
+
+---
+
+## Lisensi
+
+Dirilis di bawah [MIT License](LICENSE).
