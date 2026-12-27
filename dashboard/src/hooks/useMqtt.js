@@ -7,7 +7,7 @@ const MQTT_PASS = import.meta.env.VITE_MQTT_PASS || '';
 const TOPIC_PREFIX = import.meta.env.VITE_TOPIC_PREFIX || 'sidra/axon-sense';
 const COMMAND_SECRET = import.meta.env.VITE_COMMAND_SECRET || '';
 
-const OFFLINE_WATCHDOG_MS = 9000; // 3 missed 3-second telemetry packets
+const OFFLINE_WATCHDOG_MS = 9000;
 const ACK_TIMEOUT_MS = 5000;
 
 export const TOPICS = {
@@ -245,7 +245,6 @@ export function useMqtt() {
           setDeviceOnline(true);
           setLastUpdated(Date.now());
 
-          // Reset 9-second offline watchdog
           clearTimeout(offlineTimerRef.current);
           offlineTimerRef.current = setTimeout(() => {
             setDeviceOnline(false);

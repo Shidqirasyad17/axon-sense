@@ -21,27 +21,27 @@
 #define PIN_BUZZER 5
 #define PIN_BTN 4
 
-// Timing & safety constants
-static const unsigned long SAMPLE_INTERVAL_MS = 3000UL;        // 3s telemetry cadence
-static const unsigned long CALIBRATION_DURATION_MS = 60000UL;  // 60s clean-air baseline
-static const unsigned long MUTE_NORMAL_RESET_MS = 60000UL;     // 60s continuous NORMAL to clear mute
-static const unsigned long WEB_MUTE_TIMEOUT_MS = 300000UL;     // 5-min expiry for web-initiated mute
+
+static const unsigned long SAMPLE_INTERVAL_MS = 3000UL;
+static const unsigned long CALIBRATION_DURATION_MS = 60000UL;
+static const unsigned long MUTE_NORMAL_RESET_MS = 60000UL;
+static const unsigned long WEB_MUTE_TIMEOUT_MS = 300000UL;
 static const float TEMP_MAX_LOWER_BOUND = 10.0f;
 static const float TEMP_MAX_UPPER_BOUND = 60.0f;
 static const int AIR_MAX_PCT_LOWER_BOUND = 10;
 static const int AIR_MAX_PCT_UPPER_BOUND = 95;
-static const float MUTE_REALARM_TEMP_DELTA = 2.0f;             // +2.0 C above muted peak -> re-alarm
-static const float MUTE_REALARM_AIR_DELTA = 15.0f;             // +15% above muted peak -> re-alarm
-static const float TEMP_RATE_WARNING_THRESHOLD = 2.0f;         // >= 2.0 C/min
-static const int TEMP_RATE_DEBOUNCE_SAMPLES = 3;               // 3 consecutive samples
-static const int TEMP_WINDOW_SIZE = 20;                        // 20 * 3s = 60s sliding window
-static const int AIR_AVG_WINDOW = 10;                          // 10-sample moving average
-static const long HMAC_MAX_DRIFT_SEC = 30;                     // Anti-replay time window
-static const int NONCE_CACHE_SIZE = 16;                        // Last 16 nonces ring buffer
-static const int WDT_TIMEOUT_SEC = 15;                         // Hardware watchdog timeout
-static const time_t MIN_VALID_EPOCH = 1700000000;              // Sanity floor for NTP sync
+static const float MUTE_REALARM_TEMP_DELTA = 2.0f;
+static const float MUTE_REALARM_AIR_DELTA = 15.0f;
+static const float TEMP_RATE_WARNING_THRESHOLD = 2.0f;
+static const int TEMP_RATE_DEBOUNCE_SAMPLES = 3;
+static const int TEMP_WINDOW_SIZE = 20;
+static const int AIR_AVG_WINDOW = 10;
+static const long HMAC_MAX_DRIFT_SEC = 30;
+static const int NONCE_CACHE_SIZE = 16;
+static const int WDT_TIMEOUT_SEC = 15;
+static const time_t MIN_VALID_EPOCH = 1700000000;
 
-// MQTT Topics built from secret prefix
+
 const String TOPIC_TELEMETRY = String(MQTT_TOPIC_PREFIX) + "/telemetry";
 const String TOPIC_COMMAND   = String(MQTT_TOPIC_PREFIX) + "/command";
 const String TOPIC_STATUS    = String(MQTT_TOPIC_PREFIX) + "/status";
@@ -53,7 +53,7 @@ WiFiClientSecure espClient;
 PubSubClient mqtt(espClient);
 Preferences prefs;
 
-// Sensor & filtering state
+
 int airBuffer[AIR_AVG_WINDOW] = {0};
 int airBufferIdx = 0;
 int airBufferCount = 0;
@@ -70,17 +70,17 @@ int lastAirAvg = 0;
 float lastAirPct = 0.0f;
 float lastTempRate = 0.0f;
 
-// Calibration state
+
 bool isCalibrating = false;
 unsigned long calStartTime = 0;
 long calSum = 0;
 int calSamples = 0;
 int airBaseline = 0;
 
-// Safety FSM & Mute state
+
 String currentState = "CALIBRATING";
 float tempMax = 35.0f;
-int airMaxPct = 80;  // % above clean-air baseline
+int airMaxPct = 80;  
 bool isMuted = false;
 bool mutedByWeb = false;
 unsigned long mutedAtMs = 0;
@@ -88,17 +88,17 @@ float mutedPeakTemp = 0.0f;
 float mutedPeakAirPct = 0.0f;
 unsigned long normalSinceMs = 0;
 
-// Timing trackers
+
 unsigned long lastSampleTime = 0;
 unsigned long lastBlinkTime = 0;
 unsigned long lastBtnTime = 0;
 bool lastBtnState = HIGH;
 
-// Anti-replay nonce ring buffer
+
 String usedNonces[NONCE_CACHE_SIZE];
 int nonceIdx = 0;
 
-// --- Utility helpers ---
+
 
 bool isTimeSynced() {
   return time(nullptr) >= MIN_VALID_EPOCH;
@@ -159,8 +159,6 @@ void recordNonce(const String& nonce) {
   nonceIdx = (nonceIdx + 1) % NONCE_CACHE_SIZE;
 }
 
-// --- MQTT Publish Helpers ---
-
 void publishConfig() {
   StaticJsonDocument<192> doc;
   doc["device_id"] = getUniqueClientId();
@@ -212,7 +210,7 @@ void publishTelemetry(unsigned long now) {
   Serial.println(buffer);
 }
 
-// --- Calibration & Safety FSM ---
+
 
 void startCalibration(unsigned long now) {
   isCalibrating = true;
@@ -253,7 +251,6 @@ void evaluateState(unsigned long now, float temp, float airPct) {
                    (airPct >= ((float)airMaxPct * 0.8f));
 
   if (isMuted) {
-    // Web-initiated mute expires automatically after 5 minutes
     if (mutedByWeb && (now - mutedAtMs >= WEB_MUTE_TIMEOUT_MS)) {
       isMuted = false;
       mutedByWeb = false;
@@ -269,7 +266,6 @@ void evaluateState(unsigned long now, float temp, float airPct) {
       return;
     }
 
-    // Re-alarm if hazard escalates beyond muted peak + safety margin
     bool escalated = (temp >= (mutedPeakTemp + MUTE_REALARM_TEMP_DELTA)) ||
                      (airPct >= (mutedPeakAirPct + MUTE_REALARM_AIR_DELTA));
     if (escalated) {
@@ -283,7 +279,6 @@ void evaluateState(unsigned long now, float temp, float airPct) {
       return;
     }
 
-    // Clear mute only after 60 continuous seconds in NORMAL
     if (!isCritical && !isWarning) {
       if (normalSinceMs == 0) {
         normalSinceMs = now;
@@ -347,8 +342,6 @@ void updateActuators(unsigned long now) {
   }
 }
 
-// --- Verified MQTT Command Handler ---
-
 void onMqttMessage(char* topic, byte* payload, unsigned int length) {
   StaticJsonDocument<384> doc;
   DeserializationError error = deserializeJson(doc, payload, length);
@@ -398,7 +391,6 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
-  // Build canonical message bound to device_id matching web Web Crypto HMAC
   String canonical;
   float newTempMax = tempMax;
   int newAirMaxPct = airMaxPct;
@@ -425,7 +417,6 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
     return;
   }
 
-  // Signature valid -> record nonce to prevent replay
   recordNonce(nonceStr);
   unsigned long nowMs = millis();
 
@@ -440,7 +431,6 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
     publishTelemetry(nowMs);
     publishAck("CALIBRATE", true, "web");
   } else if (strcmp(action, "CONFIG") == 0) {
-    // Device-side sanity bounds: reject unsafe thresholds outright
     if (newTempMax < TEMP_MAX_LOWER_BOUND || newTempMax > TEMP_MAX_UPPER_BOUND ||
         newAirMaxPct < AIR_MAX_PCT_LOWER_BOUND || newAirMaxPct > AIR_MAX_PCT_UPPER_BOUND) {
       Serial.printf("CONFIG ditolak (out of bounds): TempMax=%.1f, AirMaxPct=%d\n",
@@ -462,8 +452,6 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
     publishAck(action, false, "rejected", "unknown_action");
   }
 }
-
-// --- Network & Time Setup ---
 
 void setupWifi() {
   delay(10);
@@ -551,7 +539,6 @@ void setup() {
   pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_BTN, INPUT_PULLUP);
 
-  // Load persisted thresholds & clean-air baseline from NVS flash
   prefs.begin("axon-sense", false);
   float savedTemp = prefs.getFloat("temp_max", 35.0f);
   int savedAir = prefs.getInt("air_max_pct", 80);
@@ -565,14 +552,13 @@ void setup() {
   Serial.printf("NVS dimuat -> TempMax: %.1f C, AirMaxPct: %d%%, Baseline: %d\n",
                 tempMax, airMaxPct, savedBaseline);
 
-  // Enable Hardware Watchdog Timer (auto-restart if loop hangs > 15s)
   esp_task_wdt_init(WDT_TIMEOUT_SEC, true);
   esp_task_wdt_add(NULL);
 
   setupWifi();
   setupNtp();
 
-  // Verified TLS using Root CA (no setInsecure())
+
   espClient.setCACert(EMQX_ROOT_CA);
 
   mqtt.setServer(MQTT_BROKER, MQTT_PORT);
@@ -580,9 +566,6 @@ void setup() {
   mqtt.setKeepAlive(10);
   mqtt.setBufferSize(512);
 
-  // Only auto-calibrate on first boot when no baseline exists in NVS.
-  // On subsequent reboots/reconnects, keep the saved NVS baseline so a
-  // smoky room after reboot still triggers the alarm immediately.
   if (savedBaseline > 0) {
     airBaseline = savedBaseline;
     isCalibrating = false;
@@ -602,7 +585,6 @@ void loop() {
   }
   mqtt.loop();
 
-  // Physical mute button (active LOW, 200ms debounce)
   bool currentBtnState = digitalRead(PIN_BTN);
   if (lastBtnState == HIGH && currentBtnState == LOW && (now - lastBtnTime > 200)) {
     lastBtnTime = now;
@@ -628,7 +610,6 @@ void loop() {
     lastHum = hum;
     lastAirRaw = airRaw;
 
-    // 10-sample moving average for MQ-135
     airBuffer[airBufferIdx] = airRaw;
     airBufferIdx = (airBufferIdx + 1) % AIR_AVG_WINDOW;
     if (airBufferCount < AIR_AVG_WINDOW) {
@@ -640,7 +621,7 @@ void loop() {
     }
     lastAirAvg = (int)(airSum / airBufferCount);
 
-    // 60-second sliding window for temperature rate (20 samples * 3s)
+
     if (tempWindowCount == TEMP_WINDOW_SIZE) {
       float temp60sAgo = tempWindow[tempWindowIdx];
       lastTempRate = temp - temp60sAgo;
@@ -659,7 +640,6 @@ void loop() {
       tempWindowCount++;
     }
 
-    // Handle 60s baseline calibration vs normal monitoring
     if (isCalibrating) {
       calSum += airRaw;
       calSamples++;

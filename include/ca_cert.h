@@ -1,7 +1,5 @@
 #pragma once
 
-// DigiCert Global Root G2 CA Certificate (valid until 2038-01-15)
-// Used to verify TLS connections to broker.emqx.io:8883 without setInsecure().
 static const char EMQX_ROOT_CA[] PROGMEM = R"EOF(
 -----BEGIN CERTIFICATE-----
 MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh
