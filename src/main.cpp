@@ -26,6 +26,8 @@ static const unsigned long SAMPLE_INTERVAL_MS = 3000UL;
 static const unsigned long CALIBRATION_DURATION_MS = 60000UL;
 static const unsigned long MUTE_NORMAL_RESET_MS = 60000UL;
 static const unsigned long WEB_MUTE_TIMEOUT_MS = 300000UL;
+static const unsigned long WIFI_RETRY_INTERVAL_MS = 10000UL;
+static const unsigned long MQTT_RETRY_INTERVAL_MS = 5000UL;
 static const float TEMP_MAX_LOWER_BOUND = 10.0f;
 static const float TEMP_MAX_UPPER_BOUND = 60.0f;
 static const int AIR_MAX_PCT_LOWER_BOUND = 10;
@@ -92,7 +94,11 @@ unsigned long normalSinceMs = 0;
 unsigned long lastSampleTime = 0;
 unsigned long lastBlinkTime = 0;
 unsigned long lastBtnTime = 0;
+unsigned long lastWifiAttemptMs = 0;
+unsigned long lastMqttAttemptMs = 0;
 bool lastBtnState = HIGH;
+bool wifiWasConnected = false;
+bool ntpConfigured = false;
 
 
 String usedNonces[NONCE_CACHE_SIZE];
@@ -160,6 +166,7 @@ void recordNonce(const String& nonce) {
 }
 
 void publishConfig() {
+  if (!mqtt.connected()) return;
   StaticJsonDocument<192> doc;
   doc["device_id"] = getUniqueClientId();
   doc["temp_max"] = serialized(String(tempMax, 1));
@@ -171,6 +178,7 @@ void publishConfig() {
 }
 
 void publishAck(const char* cmd, bool ok, const char* source, const char* reason = "") {
+  if (!mqtt.connected()) return;
   StaticJsonDocument<256> doc;
   doc["cmd"] = cmd;
   doc["ok"] = ok;
@@ -206,7 +214,9 @@ void publishTelemetry(unsigned long now) {
 
   char buffer[384];
   serializeJson(doc, buffer);
-  mqtt.publish(TOPIC_TELEMETRY.c_str(), buffer);
+  if (mqtt.connected()) {
+    mqtt.publish(TOPIC_TELEMETRY.c_str(), buffer);
+  }
   Serial.println(buffer);
 }
 
@@ -454,80 +464,82 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
 }
 
 void setupWifi() {
-  delay(10);
-  Serial.print("Menghubungkan ke WiFi: ");
-  Serial.println(WIFI_SSID);
-
   WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
-
-  while (WiFi.status() != WL_CONNECTED) {
-    esp_task_wdt_reset();
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println("\nWiFi Terhubung! IP: " + WiFi.localIP().toString());
+  lastWifiAttemptMs = millis();
+  Serial.print("Menghubungkan ke WiFi (non-blocking): ");
+  Serial.println(WIFI_SSID);
 }
 
 void setupNtp() {
+  if (ntpConfigured) return;
   configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov");
-  Serial.print("Sinkronisasi waktu NTP");
-  unsigned long start = millis();
-  while (!isTimeSynced() && (millis() - start < 15000UL)) {
-    esp_task_wdt_reset();
-    delay(500);
-    Serial.print(".");
-  }
-  if (isTimeSynced()) {
-    Serial.printf("\nNTP sinkron! Epoch: %ld\n", currentEpoch());
-  } else {
-    Serial.println("\nNTP belum sinkron (akan terus mencoba di background).");
-  }
+  ntpConfigured = true;
+  Serial.println("Sinkronisasi waktu NTP dimulai di background.");
 }
 
-void reconnectMqtt() {
-  while (!mqtt.connected()) {
-    esp_task_wdt_reset();
-    if (WiFi.status() != WL_CONNECTED) {
-      setupWifi();
+void handleNetwork(unsigned long now) {
+  if (WiFi.status() != WL_CONNECTED) {
+    if (wifiWasConnected) {
+      wifiWasConnected = false;
+      Serial.println("WiFi terputus. Perangkat tetap berjalan dalam mode offline.");
     }
-
-    Serial.print("Menghubungkan ke broker MQTT TLS...");
-    String clientId = getUniqueClientId();
-    bool connected = false;
-
-    if (strlen(MQTT_USER) > 0) {
-      connected = mqtt.connect(
-        clientId.c_str(),
-        MQTT_USER,
-        MQTT_PASS,
-        TOPIC_STATUS.c_str(),
-        1,
-        true,
-        "{\"online\":false}"
-      );
-    } else {
-      connected = mqtt.connect(
-        clientId.c_str(),
-        TOPIC_STATUS.c_str(),
-        1,
-        true,
-        "{\"online\":false}"
-      );
+    if (now - lastWifiAttemptMs >= WIFI_RETRY_INTERVAL_MS) {
+      lastWifiAttemptMs = now;
+      Serial.println("Mencoba menghubungkan ulang WiFi...");
+      WiFi.begin(WIFI_SSID, WIFI_PASS);
     }
+    return;
+  }
 
-    if (connected) {
-      Serial.println(" Terhubung! (" + clientId + ")");
-      mqtt.publish(TOPIC_STATUS.c_str(), "{\"online\":true}", true);
-      publishConfig();
-      mqtt.subscribe(TOPIC_COMMAND.c_str());
-    } else {
-      Serial.printf(" Gagal, rc=%d. Coba lagi dalam 5 detik...\n", mqtt.state());
-      for (int i = 0; i < 10; i++) {
-        esp_task_wdt_reset();
-        delay(500);
-      }
-    }
+  if (!wifiWasConnected) {
+    wifiWasConnected = true;
+    Serial.println("WiFi Terhubung! IP: " + WiFi.localIP().toString());
+    setupNtp();
+  }
+
+  if (mqtt.connected()) {
+    mqtt.loop();
+    return;
+  }
+
+  if (lastMqttAttemptMs != 0 && (now - lastMqttAttemptMs < MQTT_RETRY_INTERVAL_MS)) {
+    return;
+  }
+  lastMqttAttemptMs = now;
+
+  Serial.print("Menghubungkan ke broker MQTT TLS...");
+  String clientId = getUniqueClientId();
+  bool connected = false;
+
+  if (strlen(MQTT_USER) > 0) {
+    connected = mqtt.connect(
+      clientId.c_str(),
+      MQTT_USER,
+      MQTT_PASS,
+      TOPIC_STATUS.c_str(),
+      1,
+      true,
+      "{\"online\":false}"
+    );
+  } else {
+    connected = mqtt.connect(
+      clientId.c_str(),
+      TOPIC_STATUS.c_str(),
+      1,
+      true,
+      "{\"online\":false}"
+    );
+  }
+
+  if (connected) {
+    Serial.println(" Terhubung! (" + clientId + ")");
+    mqtt.publish(TOPIC_STATUS.c_str(), "{\"online\":true}", true);
+    publishConfig();
+    mqtt.subscribe(TOPIC_COMMAND.c_str());
+  } else {
+    Serial.printf(" Gagal, rc=%d. Coba lagi nanti...\n", mqtt.state());
   }
 }
 
@@ -555,16 +567,16 @@ void setup() {
   esp_task_wdt_init(WDT_TIMEOUT_SEC, true);
   esp_task_wdt_add(NULL);
 
-  setupWifi();
-  setupNtp();
-
-
   espClient.setCACert(EMQX_ROOT_CA);
+  espClient.setTimeout(3);
 
   mqtt.setServer(MQTT_BROKER, MQTT_PORT);
   mqtt.setCallback(onMqttMessage);
   mqtt.setKeepAlive(10);
+  mqtt.setSocketTimeout(3);
   mqtt.setBufferSize(512);
+
+  setupWifi();
 
   if (savedBaseline > 0) {
     airBaseline = savedBaseline;
@@ -580,10 +592,7 @@ void loop() {
   esp_task_wdt_reset();
   unsigned long now = millis();
 
-  if (!mqtt.connected()) {
-    reconnectMqtt();
-  }
-  mqtt.loop();
+  handleNetwork(now);
 
   bool currentBtnState = digitalRead(PIN_BTN);
   if (lastBtnState == HIGH && currentBtnState == LOW && (now - lastBtnTime > 200)) {
